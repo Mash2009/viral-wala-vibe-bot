@@ -117,7 +117,7 @@ def create_animated_reel(base_img, song_title):
 
     clip = VideoClip(make_frame, duration=DURATION)
     clip = clip.set_audio(build_synth_beat())
-    clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac")
+    clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac", ffmpeg_params=["-pix_fmt", "yuv420p"])
 # 5. Host MP4 via GitHub Releases CLI (100% reliable, zero URL issues)
 def get_public_video_url(filepath):
     gh_repo = os.environ["GITHUB_REPOSITORY"]
@@ -155,7 +155,7 @@ def post_reel(video_url, song_title):
         status_url = f"{graph_host}/v21.0/{creation_id}"
         status_res = requests.get(
             status_url,
-            params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}
+            params={"fields": "status,status_code", "access_token": IG_ACCESS_TOKEN}
         ).json()
         code = status_res.get("status_code")
         print("Instagram processing status:", code)
