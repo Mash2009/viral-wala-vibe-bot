@@ -1,7 +1,6 @@
 import os
 import io
 import time
-import base64
 import random
 import urllib.parse
 import requests
@@ -12,8 +11,6 @@ from moviepy.audio.AudioClip import AudioClip
 
 IG_USER_ID = os.environ["IG_USER_ID"]
 IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"]
-GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
-GITHUB_REPO = os.environ["GITHUB_REPOSITORY"]
 
 WIDTH, HEIGHT = 1080, 1920
 DURATION = 7.0
@@ -55,7 +52,6 @@ def generate_free_ai_character():
             print(f"Attempt {attempt+1} image fetch note: {e}")
         time.sleep(3)
 
-    # Stylized Neon DJ Character Fallback (never fails)
     print("Rendering stylized neon DJ character artwork...")
     img = Image.new("RGB", (WIDTH, HEIGHT), (10, 14, 30))
     draw = ImageDraw.Draw(img)
@@ -122,34 +118,26 @@ def create_animated_reel(base_img, song_title):
     clip = clip.set_audio(build_synth_beat())
     clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac")
 
-# 5. Host MP4 temporarily via GitHub API (100% reliable HTTPS URL for Meta)
-def upload_to_github_temp(filepath):
+# 5. Upload MP4 to free 1-hour public temporary host (Litterbox / Catbox)
+def get_public_video_url(filepath):
+    host = "https://litterbox.catbox.moe"
+    endpoint = f"{host}/resources/internals/api.php"
     with open(filepath, "rb") as f:
-        b64_content = base64.b64encode(f.read()).decode("utf-8")
-
-    api_base = "https://github.com"
-    headers = {
-        "Authorization": f"Bearer {GITHUB_TOKEN}",
-        "Accept": "application/vnd.github+json"
-    }
-    remote_path = "temp_reel.mp4"
-    url = f"{api_base}/repos/{GITHUB_REPO}/contents/{remote_path}"
-
-    existing = requests.get(url, headers=headers)
-    payload = {
-        "message": "Temp video upload for Instagram Reel",
-        "content": b64_content
-    }
-    if existing.status_code == 200:
-        payload["sha"] = existing.json()["sha"]
-
-    res = requests.put(url, headers=headers, json=payload)
+        res = requests.post(
+            endpoint,
+            data={"reqtype": "fileupload", "time": "1h"},
+            files={"fileToUpload": (filepath, f, "video/mp4")},
+            timeout=60
+        )
     res.raise_for_status()
-    return res.json()["content"]["download_url"]
+    public_url = res.text.strip()
+    if not public_url.startswith("http"):
+        raise Exception(f"Unexpected upload response: {public_url}")
+    return public_url
 
 # 6. Publish to Instagram Reels
 def post_reel(video_url, song_title):
-    graph_host = "https://facebook.com"
+    graph_host = "https://graph.facebook.com"
     create_url = f"{graph_host}/v21.0/{IG_USER_ID}/media"
     caption = (
         f"Current mood: {song_title} 🎶🔥\n"
@@ -197,7 +185,7 @@ if __name__ == "__main__":
     char_img = generate_free_ai_character()
     create_animated_reel(char_img, title)
 
-    public_url = upload_to_github_temp(VIDEO_FILE)
-    print("Hosted Video URL ready")
+    public_url = get_public_video_url(VIDEO_FILE)
+    print(f"Public Video URL: {public_url}")
 
     post_reel(public_url, title)
