@@ -1,6 +1,7 @@
 import os
 import io
 import time
+import base64
 import random
 import urllib.parse
 import requests
@@ -11,25 +12,16 @@ from moviepy.audio.AudioClip import AudioClip
 
 IG_USER_ID = os.environ["IG_USER_ID"]
 IG_ACCESS_TOKEN = os.environ["IG_ACCESS_TOKEN"]
+GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
+GITHUB_REPO = os.environ["GITHUB_REPOSITORY"]
+
 WIDTH, HEIGHT = 1080, 1920
 DURATION = 7.0
 FPS = 24
 VIDEO_FILE = "reel_output.mp4"
 
-# 1. Try Meta Audio API; safely fall back to built-in viral beat
+# 1. Pick a viral track vibe
 def get_trending_track():
-    url = f"https://facebook.com{IG_USER_ID}/ig_audio"
-    params = {"access_token": IG_ACCESS_TOKEN}
-    try:
-        res = requests.get(url, params=params, timeout=15)
-        if res.status_code == 200 and res.text.strip():
-            data = res.json().get("data", [])
-            if data:
-                chosen = random.choice(data[:10])
-                return chosen["audio_id"], chosen.get("title", "Trending Beat")
-    except Exception as e:
-        print(f"Using built-in beat ({e})")
-
     fallback_vibes = [
         "Midnight Mumbai Lo-Fi",
         "Desi Bass Drop 2026",
@@ -37,10 +29,10 @@ def get_trending_track():
         "Late Night Drive Vibes",
         "Cyber Phonk India"
     ]
-    return None, random.choice(fallback_vibes)
+    return random.choice(fallback_vibes)
 
-# 2. Generate 9:16 AI Character Image for FREE (with safe URL handling + fallback)
-def generate_free_ai_character(song_title):
+# 2. Generate 9:16 AI Character Image (with stylized DJ fallback)
+def generate_free_ai_character():
     prompts = [
         "cute 3D Pixar style Indian boy wearing neon headphones vibing to music in Mumbai rain, cinematic lighting, vertical",
         "stylish 3D animated cool cat wearing sunglasses and gold chain dancing on a glowing stage, vibrant colors, vertical",
@@ -51,31 +43,44 @@ def generate_free_ai_character(song_title):
     encoded = urllib.parse.quote(chosen_prompt, safe="")
     seed = random.randint(1, 999999)
 
-    base_host = "https://image.pollinations.ai"
+    base_host = "https://pollinations.ai"
     image_url = f"{base_host}/prompt/{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
 
-    try:
-        response = requests.get(image_url, timeout=60)
-        response.raise_for_status()
-        return Image.open(io.BytesIO(response.content)).convert("RGB")
-    except Exception as e:
-        print(f"Pollinations fallback triggered ({e}), generating neon character card...")
-        img = Image.new("RGB", (WIDTH, HEIGHT), (12, 16, 36))
-        draw = ImageDraw.Draw(img)
-        for r in range(420, 60, -40):
-            color = (0, 229, 255) if (r // 40) % 2 == 0 else (255, 0, 128)
-            draw.ellipse((WIDTH//2 - r, HEIGHT//2 - r - 100, WIDTH//2 + r, HEIGHT//2 + r - 100), outline=color, width=8)
-        return img
+    for attempt in range(2):
+        try:
+            response = requests.get(image_url, timeout=45)
+            if response.status_code == 200 and "image" in response.headers.get("Content-Type", ""):
+                return Image.open(io.BytesIO(response.content)).convert("RGB")
+        except Exception as e:
+            print(f"Attempt {attempt+1} image fetch note: {e}")
+        time.sleep(3)
+
+    # Stylized Neon DJ Character Fallback (never fails)
+    print("Rendering stylized neon DJ character artwork...")
+    img = Image.new("RGB", (WIDTH, HEIGHT), (10, 14, 30))
+    draw = ImageDraw.Draw(img)
+    cx, cy = WIDTH // 2, HEIGHT // 2 - 80
+
+    for r in range(440, 140, -45):
+        col = (0, 235, 255) if (r // 45) % 2 == 0 else (255, 20, 147)
+        draw.ellipse((cx - r, cy - r, cx + r, cy + r), outline=col, width=10)
+
+    draw.ellipse((cx - 170, cy - 170, cx + 170, cy + 170), fill=(25, 32, 60), outline=(0, 240, 255), width=8)
+    draw.rounded_rectangle((cx - 130, cy - 45, cx + 130, cy + 35), radius=35, fill=(255, 0, 128), outline=(255, 255, 255), width=4)
+    draw.rounded_rectangle((cx - 215, cy - 90, cx - 155, cy + 70), radius=25, fill=(0, 240, 255))
+    draw.rounded_rectangle((cx + 155, cy - 90, cx + 215, cy + 70), radius=25, fill=(0, 240, 255))
+    draw.arc((cx - 195, cy - 225, cx + 195, cy + 140), start=180, end=360, fill=(0, 240, 255), width=18)
+    return img
 
 # 3. Generate a copyright-free electronic/lo-fi synth beat in Python
 def build_synth_beat():
     def make_audio(t):
         t = np.asarray(t)
         beat_phase = (t * 2.0) % 1.0
-        bass = 0.22 * np.exp(-beat_phase * 5.0) * np.sin(2 * np.pi * 65.41 * t)
+        bass = 0.24 * np.exp(-beat_phase * 5.0) * np.sin(2 * np.pi * 65.41 * t)
 
         chord_phase = (t * 0.5) % 1.0
-        pad = 0.10 * np.exp(-chord_phase * 1.5) * (
+        pad = 0.11 * np.exp(-chord_phase * 1.5) * (
             np.sin(2 * np.pi * 261.63 * t) +
             np.sin(2 * np.pi * 329.63 * t) +
             np.sin(2 * np.pi * 392.00 * t)
@@ -90,7 +95,7 @@ def build_synth_beat():
     return AudioClip(make_audio, duration=DURATION, fps=44100)
 
 # 4. Animate the AI Character with Smooth Zoom, Beat Pulse & Audio
-def create_animated_reel(base_img, song_title, use_custom_audio):
+def create_animated_reel(base_img, song_title):
     def make_frame(t):
         beat_bounce = 0.015 * abs(np.sin(np.pi * t * 2.0))
         zoom = 1.0 + (0.12 * (t / DURATION)) + beat_bounce
@@ -107,29 +112,45 @@ def create_animated_reel(base_img, song_title, use_custom_audio):
         frame = enhancer.enhance(1.0 + beat_bounce * 1.5)
 
         draw = ImageDraw.Draw(frame)
-        draw.rounded_rectangle((80, 1520, WIDTH - 80, 1660), radius=35, fill=(15, 20, 35))
+        draw.rounded_rectangle((80, 1520, WIDTH - 80, 1660), radius=35, fill=(15, 20, 35), outline=(0, 240, 255), width=4)
         font = ImageFont.load_default()
         draw.text((140, 1575), f"VIRAL WALA VIBE  |  {song_title[:26].upper()}", fill=(0, 240, 255))
 
         return np.array(frame)
 
     clip = VideoClip(make_frame, duration=DURATION)
-    if use_custom_audio:
-        clip = clip.set_audio(build_synth_beat())
-        clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac")
-    else:
-        clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio=False)
+    clip = clip.set_audio(build_synth_beat())
+    clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac")
 
-# 5. Upload MP4 to temporary free file host so Instagram Graph API can read the URL
-def get_public_video_url(filepath):
+# 5. Host MP4 temporarily via GitHub API (100% reliable HTTPS URL for Meta)
+def upload_to_github_temp(filepath):
     with open(filepath, "rb") as f:
-        res = requests.post("https://tmpfiles.org", files={"file": f}).json()
-    raw_url = res["data"]["url"]
-    return raw_url.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+        b64_content = base64.b64encode(f.read()).decode("utf-8")
 
-# 6. Publish to Instagram Reels (auto-shares to Viral Wala Vibe Facebook Page)
-def post_reel(video_url, audio_id, song_title):
-    create_url = f"https://facebook.com{IG_USER_ID}/media"
+    api_base = "https://github.com"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json"
+    }
+    remote_path = "temp_reel.mp4"
+    url = f"{api_base}/repos/{GITHUB_REPO}/contents/{remote_path}"
+
+    existing = requests.get(url, headers=headers)
+    payload = {
+        "message": "Temp video upload for Instagram Reel",
+        "content": b64_content
+    }
+    if existing.status_code == 200:
+        payload["sha"] = existing.json()["sha"]
+
+    res = requests.put(url, headers=headers, json=payload)
+    res.raise_for_status()
+    return res.json()["content"]["download_url"]
+
+# 6. Publish to Instagram Reels
+def post_reel(video_url, song_title):
+    graph_host = "https://facebook.com"
+    create_url = f"{graph_host}/v21.0/{IG_USER_ID}/media"
     caption = (
         f"Current mood: {song_title} 🎶🔥\n"
         f"Follow @viralwalavibe for daily trending beats & AI vibes! 🇮🇳✨\n\n"
@@ -142,18 +163,17 @@ def post_reel(video_url, audio_id, song_title):
         "share_to_feed": "true",
         "access_token": IG_ACCESS_TOKEN
     }
-    if audio_id:
-        payload["audio_id"] = audio_id
 
     container = requests.post(create_url, data=payload).json()
     creation_id = container.get("id")
     if not creation_id:
         raise Exception(f"Failed to create Reel container: {container}")
 
-    for _ in range(12):
+    for _ in range(15):
         time.sleep(5)
+        status_url = f"{graph_host}/v21.0/{creation_id}"
         status_res = requests.get(
-            f"https://facebook.com{creation_id}",
+            status_url,
             params={"fields": "status_code", "access_token": IG_ACCESS_TOKEN}
         ).json()
         code = status_res.get("status_code")
@@ -163,7 +183,7 @@ def post_reel(video_url, audio_id, song_title):
         if code == "ERROR":
             raise Exception(f"Instagram video processing error: {status_res}")
 
-    publish_url = f"https://facebook.com{IG_USER_ID}/media_publish"
+    publish_url = f"{graph_host}/v21.0/{IG_USER_ID}/media_publish"
     pub_res = requests.post(publish_url, data={
         "creation_id": creation_id,
         "access_token": IG_ACCESS_TOKEN
@@ -171,13 +191,13 @@ def post_reel(video_url, audio_id, song_title):
     print("Published Reel successfully:", pub_res)
 
 if __name__ == "__main__":
-    audio_id, title = get_trending_track()
-    print(f"Selected Track: {title} (audio_id={audio_id})")
+    title = get_trending_track()
+    print(f"Selected Track: {title}")
 
-    char_img = generate_free_ai_character(title)
-    create_animated_reel(char_img, title, use_custom_audio=(audio_id is None))
+    char_img = generate_free_ai_character()
+    create_animated_reel(char_img, title)
 
-    public_url = get_public_video_url(VIDEO_FILE)
-    print(f"Temporary Public Video URL: {public_url}")
+    public_url = upload_to_github_temp(VIDEO_FILE)
+    print("Hosted Video URL ready")
 
-    post_reel(public_url, audio_id, title)
+    post_reel(public_url, title)
