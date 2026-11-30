@@ -1,4 +1,5 @@
 import os
+import subprocess
 import io
 import time
 import random
@@ -117,43 +118,15 @@ def create_animated_reel(base_img, song_title):
     clip = VideoClip(make_frame, duration=DURATION)
     clip = clip.set_audio(build_synth_beat())
     clip.write_videofile(VIDEO_FILE, fps=FPS, codec="libx264", audio_codec="aac")
-
-# 5. Host MP4 via GitHub Releases (supports large MP4s & gives reliable HTTPS URL for Meta)
+# 5. Host MP4 via GitHub Releases CLI (100% reliable, zero URL issues)
 def get_public_video_url(filepath):
-    gh_token = os.environ["GITHUB_TOKEN"]
     gh_repo = os.environ["GITHUB_REPOSITORY"]
-    headers = {
-        "Authorization": f"Bearer {gh_token}",
-        "Accept": "application/vnd.github+json"
-    }    
-    api_host = "https://api.github.com"
-
-    # Delete previous temp release if it exists
-    old_rel = requests.get(f"{api_host}/repos/{gh_repo}/releases/tags/temp-reel", headers=headers)
-    if old_rel.status_code == 200:
-        rel_id = old_rel.json()["id"]
-        requests.delete(f"{api_host}/repos/{gh_repo}/releases/{rel_id}", headers=headers)
-        requests.delete(f"{api_host}/repos/{gh_repo}/git/refs/tags/temp-reel", headers=headers)
-        
-        # Create a fresh release and upload the MP4 asset
-        rel_res = requests.post(
-        f"{api_host}/repos/{gh_repo}/releases",
-        headers=headers,
-        json={"tag_name": "temp-reel", "name": "Temp Reel", "draft": False}
+    subprocess.run(["gh", "release", "delete", "temp-reel", "-y", "--cleanup-tag"], check=False)
+    subprocess.run(
+        ["gh", "release", "create", "temp-reel", filepath, "--title", "Temp Reel", "--notes", "Auto upload"],
+        check=True
     )
-    rel_res.raise_for_status()
-    upload_url = rel_res.json()["upload_url"].split("{")[0]
-    
-    with open(filepath, "rb") as f:
-        asset_headers = headers.copy()
-        asset_headers["Content-Type"] = "video/mp4"
-        asset_res = requests.post(
-            f"{upload_url}?name={filepath}",
-            headers=asset_headers,
-            data=f
-        )
-    asset_res.raise_for_status() 
-    return asset_res.json()["browser_download_url"]
+    return f"https://github.com/{gh_repo}/releases/download/temp-reel/{filepath}"
             
        # 6. Publish to Instagram Reels
 def post_reel(video_url, song_title):
