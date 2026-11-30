@@ -16,7 +16,7 @@ DURATION = 7.0
 FPS = 24
 VIDEO_FILE = "reel_output.mp4"
 
-# 1. Try Meta Audio API; safely fall back to built-in viral beat if restricted
+# 1. Try Meta Audio API; safely fall back to built-in viral beat
 def get_trending_track():
     url = f"https://facebook.com{IG_USER_ID}/ig_audio"
     params = {"access_token": IG_ACCESS_TOKEN}
@@ -28,7 +28,7 @@ def get_trending_track():
                 chosen = random.choice(data[:10])
                 return chosen["audio_id"], chosen.get("title", "Trending Beat")
     except Exception as e:
-        print(f"Meta Audio API unavailable ({e}), using built-in beat...")
+        print(f"Using built-in beat ({e})")
 
     fallback_vibes = [
         "Midnight Mumbai Lo-Fi",
@@ -39,22 +39,33 @@ def get_trending_track():
     ]
     return None, random.choice(fallback_vibes)
 
-# 2. Generate 9:16 AI Character Image for FREE (Pollinations.ai)
+# 2. Generate 9:16 AI Character Image for FREE (with safe URL handling + fallback)
 def generate_free_ai_character(song_title):
     prompts = [
-        "cute 3D Pixar style Indian boy wearing neon headphones vibing to music in Mumbai rain, vibrant cinematic lighting, 9:16 vertical",
-        "stylish 3D animated cool cat wearing sunglasses and gold chain dancing on a glowing stage, vibrant colors, 9:16 vertical",
-        "aesthetic anime girl sitting by a train window at sunset listening to music, lo-fi vibes, masterpiece, 9:16 vertical",
-        "futuristic cute mini robot DJ mixing music at a colorful neon party, 3D render, vibrant glow, 9:16 vertical"
+        "cute 3D Pixar style Indian boy wearing neon headphones vibing to music in Mumbai rain, cinematic lighting, vertical",
+        "stylish 3D animated cool cat wearing sunglasses and gold chain dancing on a glowing stage, vibrant colors, vertical",
+        "aesthetic anime girl sitting by a train window at sunset listening to music, lo-fi vibes, masterpiece, vertical",
+        "futuristic cute mini robot DJ mixing music at a colorful neon party, 3D render, vibrant glow, vertical"
     ]
     chosen_prompt = random.choice(prompts)
-    encoded_prompt = urllib.parse.quote(chosen_prompt)
+    encoded = urllib.parse.quote(chosen_prompt, safe="")
     seed = random.randint(1, 999999)
 
-    image_url = f"https://pollinations.ai{encoded_prompt}?width=1080&height=1920&seed={seed}&nologo=true"
-    response = requests.get(image_url, timeout=60)
-    response.raise_for_status()
-    return Image.open(io.BytesIO(response.content)).convert("RGB")
+    base_host = "https://image.pollinations.ai"
+    image_url = f"{base_host}/prompt/{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
+
+    try:
+        response = requests.get(image_url, timeout=60)
+        response.raise_for_status()
+        return Image.open(io.BytesIO(response.content)).convert("RGB")
+    except Exception as e:
+        print(f"Pollinations fallback triggered ({e}), generating neon character card...")
+        img = Image.new("RGB", (WIDTH, HEIGHT), (12, 16, 36))
+        draw = ImageDraw.Draw(img)
+        for r in range(420, 60, -40):
+            color = (0, 229, 255) if (r // 40) % 2 == 0 else (255, 0, 128)
+            draw.ellipse((WIDTH//2 - r, HEIGHT//2 - r - 100, WIDTH//2 + r, HEIGHT//2 + r - 100), outline=color, width=8)
+        return img
 
 # 3. Generate a copyright-free electronic/lo-fi synth beat in Python
 def build_synth_beat():
@@ -139,7 +150,6 @@ def post_reel(video_url, audio_id, song_title):
     if not creation_id:
         raise Exception(f"Failed to create Reel container: {container}")
 
-    # Wait for Instagram to download and process the video
     for _ in range(12):
         time.sleep(5)
         status_res = requests.get(
